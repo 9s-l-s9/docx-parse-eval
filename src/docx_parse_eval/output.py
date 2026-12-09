@@ -26,6 +26,9 @@ RESULT_COLUMNS = [
     "flag",
     "run_id",
     "gold_commit",
+    "scored_pairs",
+    "matched_pairs",
+    "skip_reason",
 ]
 
 
@@ -50,10 +53,15 @@ def results_to_long_df(
             "flag": r.flag,
             "run_id": run_id,
             "gold_commit": gold_commit,
+            "scored_pairs": r.scored_pairs,
+            "matched_pairs": r.matched_pairs,
+            "skip_reason": r.skip_reason,
         }
         for r in results
     ]
-    return pd.DataFrame(rows, columns=RESULT_COLUMNS)
+    return pd.DataFrame(rows, columns=RESULT_COLUMNS).astype(
+        {"scored_pairs": "Int64", "matched_pairs": "Int64", "skip_reason": "string"}
+    )
 
 
 def write_results_table(df: pd.DataFrame, out_dir: str | Path, stem: str = "results") -> dict[str, Path]:

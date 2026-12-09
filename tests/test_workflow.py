@@ -57,7 +57,11 @@ def test_extra_table_does_not_misalign_teds():
     results = {r.metric: r for r in compare(gold, pred)}
     # Positional zip would score gold table A against junk; similarity
     # alignment must still pair the real tables → TEDS stays 1.0.
-    assert results["table_teds"].ratio_or_score == 1.0
+    for name in ("table_teds", "table_teds_struct"):
+        row = results[name]
+        assert row.ratio_or_score == 1.0
+        assert (row.scored_pairs, row.matched_pairs) == (2, 2)
+        assert row.skip_reason is None
     assert results["table_dimensions"].flag  # the count defect is still owned here
 
 
@@ -65,8 +69,12 @@ def test_oversized_table_pair_reported_not_scored(monkeypatch):
     monkeypatch.setattr(C, "TEDS_MAX_CELLS", 5)
     gold = _gold()  # table A has 12 cells > 5
     results = {r.metric: r for r in compare(gold, gold.model_copy(deep=True))}
-    assert results["table_teds"].source_value == "not-extracted"
-    assert not results["table_teds"].flag
+    for name in ("table_teds", "table_teds_struct"):
+        row = results[name]
+        assert row.source_value == row.prediction_value == "not-extracted"
+        assert row.ratio_or_score is None and not row.flag
+        assert (row.scored_pairs, row.matched_pairs) == (0, 2)
+        assert row.skip_reason == "over 5-cell limit (2)"
 
 
 # --- bless / reconcile (R6/R7 tooling) ----------------------------------------------

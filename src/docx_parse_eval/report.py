@@ -20,6 +20,7 @@ from docx_parse_eval.comparator import (
     _align_captions,
     _align_tables,
     _encode_seq,
+    _teds_skip_reason,
     compare,
     fired_flags,
 )
@@ -112,6 +113,11 @@ def _metrics_html(results: list[MetricResult]) -> str:
         elif r.flag:
             cls = ' class="flag"'
         score = "" if r.ratio_or_score is None else f"{r.ratio_or_score:.3f}"
+        if r.scored_pairs is not None and r.matched_pairs is not None:
+            coverage = f"{r.scored_pairs} of {r.matched_pairs} matched pairs scored"
+            if r.skip_reason:
+                coverage += f" · skipped: {escape(r.skip_reason)}"
+            score += f'<div class="muted">{coverage}</div>'
         rows.append(
             f"<tr{cls}><td>{escape(r.metric)}{note}</td>"
             f"<td>{escape(r.source_value)}</td>"
@@ -128,22 +134,24 @@ def _tables_html(gold: EvaluationRecord, pred: EvaluationRecord) -> str:
     if not gold.tables and not pred.tables:
         return ""
     out = [f"<h3>Tables — {len(gold.tables)} gold / {len(pred.tables)} predicted</h3>"]
-    for g, p in _align_tables(gold.tables, pred.tables):
-        if g.cells is not None and p.cells is not None:
+    pairs = _align_tables(gold.tables, pred.tables)
+    for g, p in pairs:
+        reason = _teds_skip_reason(g, p)
+        if reason is None:
             t = teds(g.cells, p.cells)
             ts = teds(g.cells, p.cells, structure_only=True)
             verdict = "ok" if t >= C.TEDS_THRESHOLD and ts >= C.TEDS_STRUCT_THRESHOLD else "bad"
             score = f'<span class="{verdict}">TEDS {t:.2f} · TEDS-Struct {ts:.2f}</span>'
         else:
-            score = '<span class="muted">TEDS not scorable (grid unrecoverable)</span>'
+            score = f'<span class="muted">TEDS not scorable ({escape(reason)})</span>'
         out.append(
             f"<p><b>{escape(g.table_id)}</b> ({g.n_rows}×{g.n_cols}) ↔ "
             f"<b>{escape(p.table_id)}</b> ({p.n_rows}×{p.n_cols}) — {score}</p>"
             f'<div class="pair"><div><h4>gold</h4>{_grid_html(g, p)}</div>'
             f"<div><h4>prediction</h4>{_grid_html(p, g)}</div></div>"
         )
-    matched_g = {id(g) for g, _ in _align_tables(gold.tables, pred.tables)}
-    matched_p = {id(p) for _, p in _align_tables(gold.tables, pred.tables)}
+    matched_g = {id(g) for g, _ in pairs}
+    matched_p = {id(p) for _, p in pairs}
     for side, tables, matched in (
         ("gold", gold.tables, matched_g),
         ("prediction", pred.tables, matched_p),

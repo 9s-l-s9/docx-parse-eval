@@ -1,40 +1,33 @@
 # `docx-parse-eval` — differential evaluation for `.docx` parsers
 
-Differential-testing harness for `.docx` document-intelligence pipelines:
-project the source (OOXML reference extraction) and any parser's native output
-(Docling `DoclingDocument` JSON, or one adapter per additional model) into one
-schema, then diff — conservation metrics, a TEDS/TEDS-Struct table quality
-tier, a snapshot drift tier, and a fixture self-test tier beneath them.
-Spec: [`evaluation-framework-spec.md`](./evaluation-framework-spec.md).
+Compare a reference extracted from a source DOCX with a parser's output.
+The harness checks text, structure and table quality locally. A flag marks
+a disagreement for human review. [Metric definitions](./evaluation-framework-spec.md)
 
-**Use it when** your `.docx` are too long to eyeball (100+ pages),
-confidential (evaluation runs entirely on your machine; the corpus never
-enters CI, agents, or third-party services — R8), or parsed *recurringly*
-(the snapshot tier answers "did the parser upgrade change my extractions?").
-**Skip it** for a few short one-off files, or for scanned PDFs/images — the
-approach needs a machine-readable source format, so there is no
-gold-by-construction for pixels.
+## Getting started
 
-**What a result means:** gold is an independent reading of the same OOXML, so
-a fired flag is a guaranteed discrepancy between two readings — a defect on at
-least one side, always worth inspecting — not a claim of absolute truth. The
-`bless`/`reconcile` steps put a human in the arbitration seat.
+From a checkout, use the bundled `word_tables.docx` as a draft reference for
+its public Docling JSON. Open `work/word_tables.html` to see the comparison.
 
-## Quick start
+```sh
+sample=tests/fixtures/public/word_tables
+uv run docx-parse-eval bootstrap "$sample.docx" --out work/
+uv run docx-parse-eval predict "$sample.docling.json" --source "$sample.docx" --out work/
+uv run docx-parse-eval report --gold work/word_tables.silver.json \
+  --pred work/word_tables.docling-adapter.json --out work/word_tables.html
+```
 
-The harness never runs Docling itself — produce the `DoclingDocument` JSON
-out-of-band, wherever docling is installed (R8/R11):
+All five matched table pairs score 1.0 on TEDS (table structure and text)
+and TEDS-Struct (structure alone). The adapter originally missed all five
+because the tables are nested inside groups. [Fixture history](tests/fixtures/docling/SOURCE.md) · [Regression test](tests/test_public_docling.py#L49-L53)
+
+## Compare your own documents
+
+Generate the JSON where Docling is installed. Install this harness with
+`uv sync` (then activate `.venv`) or `pip install .` in a virtual environment.
 
 ```sh
 docling --to json --output dl/ my_document.docx
-```
-
-Install with **uv** (or plain pip in a virtualenv — both verified):
-
-```sh
-uv sync                        # dev env: package + pytest/ruff/mypy (uv.lock pinned)
-uv run docx-parse-eval --help
-pip install path/to/doc-parsing-evaluation-framework   # or classic pip
 
 # 1. reference extraction straight from the OOXML → "silver" draft record
 docx-parse-eval bootstrap my_document.docx --out work/

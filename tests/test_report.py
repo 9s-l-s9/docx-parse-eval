@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from docx_parse_eval import config as C
 from docx_parse_eval.cli import main
 from docx_parse_eval.io import read_record
 from docx_parse_eval.report import render_report
@@ -25,6 +26,20 @@ def test_red_report_surfaces_flag_badges():
     html = render_report([(_gold(), mutated)])
     assert "1 with fired flags" in html
     assert 'class="badge"' in html
+
+
+def test_report_shows_teds_coverage_and_skips_oversized_pairs(monkeypatch):
+    gold, pred = _gold(), _gold()
+    pred.tables[0].cells = None
+    html = render_report([(gold, pred)])
+    assert html.count("1 of 2 matched pairs scored · skipped: missing cell grid (1)") == 2
+
+    monkeypatch.setattr(C, "TEDS_MAX_CELLS", 5)
+    html = render_report([(gold, pred)])
+    assert html.count("0 of 2 matched pairs scored") == 2
+    assert "missing cell grid (1), over 5-cell limit (1)" in html
+    assert "TEDS not scorable (over 5-cell limit)" in html
+    assert "TEDS 1.00" not in html
 
 
 def test_report_escapes_document_text():

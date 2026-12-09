@@ -19,7 +19,7 @@ import Levenshtein
 from pydantic import BaseModel
 
 from docx_parse_eval import config as C
-from docx_parse_eval.schema import ElementType, EvaluationRecord
+from docx_parse_eval.schema import ElementType, EvaluationRecord, TableRecord
 from docx_parse_eval.teds import teds
 
 # Stable single-char encoding of element types so Levenshtein (a string metric)
@@ -40,6 +40,9 @@ class MetricResult(BaseModel):
     prediction_value: str
     ratio_or_score: float | None = None
     flag: bool
+    scored_pairs: int | None = None
+    matched_pairs: int | None = None
+    skip_reason: str | None = None
 
 
 def _ratio(num: float, den: float) -> float | None:
@@ -123,6 +126,14 @@ def _align_tables(gold_tables, pred_tables) -> list[tuple]:
             remaining.remove(best)
             pairs.append((g, best))
     return pairs
+
+
+def _teds_skip_reason(gold: TableRecord, pred: TableRecord) -> str | None:
+    if gold.cells is None or pred.cells is None:
+        return "missing cell grid"
+    if max(len(gold.cells), len(pred.cells)) > C.TEDS_MAX_CELLS:
+        return f"over {C.TEDS_MAX_CELLS}-cell limit"
+    return None
 
 
 def _encode_seq(seq: list[ElementType]) -> str:
@@ -220,41 +231,36 @@ def compare(gold: EvaluationRecord, pred: EvaluationRecord) -> list[MetricResult
     # and if nothing is scorable the row is informational (not-extracted),
     # mirroring the None-count convention.
     table_pairs = _align_tables(gold.tables, pred.tables)
-    scorable = [
-        (g, p)
-        for g, p in table_pairs
-        if g.cells is not None
-        and p.cells is not None
-        and max(len(g.cells), len(p.cells)) <= C.TEDS_MAX_CELLS
-    ]
     if table_pairs:
+        scorable = []
+        skipped: Counter[str] = Counter()
+        for g, p in table_pairs:
+            reason = _teds_skip_reason(g, p)
+            if reason is None:
+                scorable.append((g, p))
+            else:
+                skipped[reason] += 1
+        skip_reason = ", ".join(f"{reason} ({n})" for reason, n in skipped.items())
         for metric, struct_only, threshold in (
             ("table_teds", False, C.TEDS_THRESHOLD),
             ("table_teds_struct", True, C.TEDS_STRUCT_THRESHOLD),
         ):
-            if scorable:
-                score = min(
-                    teds(g.cells, p.cells, structure_only=struct_only) for g, p in scorable
+            score = min(
+                (teds(g.cells, p.cells, structure_only=struct_only) for g, p in scorable),
+                default=None,
+            )
+            results.append(
+                MetricResult(
+                    metric=metric,
+                    source_value=str(len(gold.tables)) if scorable else "not-extracted",
+                    prediction_value=str(len(pred.tables)) if scorable else "not-extracted",
+                    ratio_or_score=score,
+                    flag=score is not None and score < threshold,
+                    scored_pairs=len(scorable),
+                    matched_pairs=len(table_pairs),
+                    skip_reason=skip_reason or None,
                 )
-                results.append(
-                    MetricResult(
-                        metric=metric,
-                        source_value=str(len(gold.tables)),
-                        prediction_value=str(len(pred.tables)),
-                        ratio_or_score=score,
-                        flag=score < threshold,
-                    )
-                )
-            else:
-                results.append(
-                    MetricResult(
-                        metric=metric,
-                        source_value="not-extracted",
-                        prediction_value="not-extracted",
-                        ratio_or_score=None,
-                        flag=False,
-                    )
-                )
+            )
 
     g_hdr = [t.has_header for t in gold.tables]
     p_hdr = [t.has_header for t in pred.tables]
